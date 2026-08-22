@@ -83,7 +83,8 @@ python example.py
 
 **Available Scrapers**:
 - `HackerNewsScraper`: Uses Firebase API to fetch top stories from Hacker News
-- `ReutersJapanScraper`: Parses JavaScript-rendered content from Reuters Japan markets page, extracting article data from Fusion.globalContent JSON structure
+- `ReutersJapanScraper`: Fetches the Reuters Japan markets page via headless Chromium (`BrowserFetcher`, src/scraper/browser.py; starts/stops with the scraper's context manager and falls back to the aiohttp `fetch_page` if the browser is unavailable), then parses article data from the Fusion.globalContent JSON structure
+  - Note (as of 2026-08): jp.reuters.com sits behind DataDome bot protection (HTTP 401 + CAPTCHA page, `x-datadome: protected` header) that blocks both plain aiohttp and headless Chromium, including spoofed real Chrome UAs. Live fetches from datacenter IPs typically fail and the source logs an error without crashing the pipeline. The only unblocked endpoint is the plain-HTTP `/arc/outboundfeeds/sitemap/?outputType=xml` feed (article URLs + lastmod + image, no titles/content). If run from a host/DataDome session that is not challenged, the Chromium path works normally.
 
 **Data Models**: Unified data structures defined in `src/models/data_models.py` using Pydantic:
 - `Article`: Unified article/post representation across all sites
@@ -103,6 +104,7 @@ python example.py
 - **Async Context Managers**: All scrapers use async context management for HTTP sessions
 - **Parallel Execution**: Multiple sites scraped concurrently using `asyncio.gather()`
 - **Error Isolation**: Each site's errors don't affect others; comprehensive error tracking
+- **Browser Rendering with Fallback**: `BrowserFetcher` (src/scraper/browser.py) wraps Playwright headless Chromium (`wait_until="domcontentloaded"`, 30s timeout, idempotent start/close); scrapers that use it fall back to plain aiohttp when the browser is unavailable
 - **Type Safety**: Full type annotations throughout codebase; mypy compliance required
 
 ### Important Implementation Details
