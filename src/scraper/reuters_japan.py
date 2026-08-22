@@ -7,12 +7,15 @@ import re
 from datetime import datetime
 from typing import Any, cast
 
+from types import TracebackType
+
 from bs4 import BeautifulSoup
 from loguru import logger
 from pydantic import HttpUrl, ValidationError
 
 from ..models.data_models import Article, Author
 from .base import BaseScraper
+from .browser import BrowserFetcher
 
 
 class ReutersJapanScraper(BaseScraper):
@@ -20,6 +23,37 @@ class ReutersJapanScraper(BaseScraper):
 
     def __init__(self) -> None:
         super().__init__("reuters_japan", "https://jp.reuters.com")
+        self.browser_fetcher: BrowserFetcher | None = None
+
+    async def __aenter__(self) -> BaseScraper:
+        """非同期コンテキストマネージャーの開始（ブラウザも起動）"""
+        await super().__aenter__()
+        self.browser_fetcher = BrowserFetcher()
+        try:
+            await self.browser_fetcher.start()
+        except Exception as e:
+            logger.warning(f"Browser unavailable, will fall back to HTTP: {e}")
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc_val: BaseException | None,
+        exc_tb: TracebackType | None,
+    ) -> None:
+        """非同期コンテキストマネージャーの終了（ブラウザを停止）"""
+        if self.browser_fetcher is not None:
+            await self.browser_fetcher.close()
+            self.browser_fetcher = None
+        await super().__aexit__(exc_type, exc_val, exc_tb)
+
+    async def fetch_page(self, url: str) -> str | None:
+        """ブラウザ経由でページHTMLを取得（失敗時はHTTPフォールバック）"""
+        if self.browser_fetcher is not None and self.browser_fetcher.is_running:
+            content = await self.browser_fetcher.fetch(url)
+            if content is not None:
+                return content
+        return await super().fetch_page(url)
 
     async def extract_fusion_data(self, html_content: str) -> dict[str, Any] | None:
         """HTMLからFusion.globalContentデータを抽出"""
